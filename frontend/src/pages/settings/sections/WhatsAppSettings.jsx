@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Download, KeyRound, Smartphone, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, KeyRound, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import Button from '../../../components/ui/Button.jsx'
@@ -32,6 +32,12 @@ export default function WhatsAppSettings() {
   const accounts = data?.accounts || []
   const linked = accounts.filter((a) => a.status === 'connected' && a.phone)
   const pending = linking ? accounts.find((a) => a.id === linking) : null
+  // A code already waiting (e.g. the page was reopened after switching to WhatsApp) is shown again,
+  // so a new code that would cancel it is not asked for by mistake.
+  const waiting = accounts.find((a) => a.status === 'code' && a.code)
+  useEffect(() => {
+    if (!linking && waiting) setLinking(waiting.id)
+  }, [linking, waiting?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (number) => {
     setDeviceSender(number)
@@ -211,29 +217,6 @@ export default function WhatsAppSettings() {
             <span>Connecting to WhatsApp…</span>
           </div>
         )}
-      </FormSection>
-      <FormSection
-        title="Android app: each phone uses its own WhatsApp"
-        description="Install Gemini on Android phones. Share → WhatsApp then opens that phone's WhatsApp straight in the party's chat with the PDF attached. No QR code needed."
-      >
-        {window.GeminiAndroid ? (
-          <p className="flex items-center gap-2 text-[15px] text-pos"><CheckCircle2 className="size-5" aria-hidden /> You are using the Gemini app on this phone.</p>
-        ) : (
-          <div className="space-y-3">
-            <Button href="/gemini.apk" icon={Download} download="Gemini.apk">Get the Android app</Button>
-            <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-2">
-              <li>On the phone (same Wi-Fi), open Gemini in Chrome and tap <strong>Get the Android app</strong>.</li>
-              <li>Open the downloaded <strong>Gemini.apk</strong> and allow installing from Chrome when asked.</li>
-              <li>Open the Gemini app and enter the computer&apos;s address shown by <strong>Start Gemini.bat</strong>.</li>
-            </ol>
-          </div>
-        )}
-      </FormSection>
-      <FormSection title="Good to know">
-        <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-2">
-          <li><Smartphone className="mr-1 inline size-4 align-[-2px] text-ink-3" aria-hidden />Messages go from your own WhatsApp number, with the bill PDF attached.</li>
-          <li>This links like WhatsApp Web. It is not an official WhatsApp service, so send bills only to your own customers. Sending many messages to unknown numbers can get a number blocked by WhatsApp.</li>
-        </ul>
       </FormSection>
     </SettingsPage>
   )

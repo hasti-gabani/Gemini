@@ -11,7 +11,8 @@ from rest_framework.response import Response
 
 from core.bulk import MAX_BULK_DELETE, error_text
 from core.dates import parse_date, resolve_period, today
-from core.exports import pdf_response, xlsx_response
+from core import whatsapp
+from core.exports import pdf_response, safe_filename, xlsx_response
 from core.mixins import BusinessScopedMixin
 from core.money import ZERO, fmt_money, money_str
 
@@ -281,9 +282,17 @@ class PartyViewSet(BusinessScopedMixin, viewsets.ModelViewSet):
 
     def _statement(self, request):
         party = self.get_object()
-        start, end = resolve_period(request.query_params.get('period'), request.query_params.get('date_from'),
-                                    request.query_params.get('date_to'), default='all')
+        params = request.data if request.method == 'POST' else request.query_params
+        start, end = resolve_period(params.get('period'), params.get('date_from'), params.get('date_to'), default='all')
         return party, build_statement(party, start, end)
+
+    def _statement_pdf(self, request):
+        from core.pdf import render_report_pdf
+
+        party, statement = self._statement(request)
+        report = statement_report(statement, self.business)
+        filename = report.pop('filename')
+        return party, statement, render_report_pdf(report), filename
 
     @action(detail=True, methods=['get'])
     def statement(self, request, pk=None):
@@ -297,13 +306,27 @@ class PartyViewSet(BusinessScopedMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['get'], url_path='statement/pdf')
     def statement_pdf(self, request, pk=None):
-        from core.pdf import render_report_pdf
-
-        party, statement = self._statement(request)
-        report = statement_report(statement, self.business)
-        filename = report.pop('filename')
+        _party, _statement, content, filename = self._statement_pdf(request)
         inline = request.query_params.get('download') not in ('1', 'true')
-        return pdf_response(render_report_pdf(report), filename, inline=inline)
+        return pdf_response(content, filename, inline=inline)
+
+    @action(detail=True, methods=['get'], url_path='statement/share')
+    def statement_share(self, request, pk=None):
+        """For the Share dialog: whether WhatsApp sends the PDF itself, and the party's chat link."""
+        party = self.get_object()
+        return Response({'whatsapp_api': whatsapp.sends_pdf(),
+                         **reminder_utils.share_links(party.phone, f'Statement of account – {self.business.name}')})
+
+    @action(detail=True, methods=['post'], url_path='statement/whatsapp')
+    def statement_whatsapp(self, request, pk=None):
+        """Send the statement PDF (for the chosen dates) straight to the party's WhatsApp number."""
+        party, statement, content, filename = self._statement_pdf(request)
+        closing = statement['closing_balance']
+        number = whatsapp.send_document(party.phone, content, safe_filename(filename, 'pdf'), {
+            'party': party.name, 'number': statement['period_label'], 'amount': fmt_money(abs(closing)),
+            'balance': fmt_money(abs(closing)), 'date': statement['period_label'], 'business': self.business.name,
+        }, request.data.get('account') or None)  # the PDF alone, no text under it
+        return Response({'detail': f'Statement sent on WhatsApp to +{number}.'})
 
     @action(detail=True, methods=['get'], url_path='statement/xlsx')
     def statement_xlsx(self, request, pk=None):

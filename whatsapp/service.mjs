@@ -35,7 +35,9 @@ async function start(id, pairWith = null) {
   try {
     const { state: auth, saveCreds } = await useMultiFileAuthState(authDir(id))
     const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
-    const sock = makeWASocket({ version, auth, logger, browser: Browsers.windows('Gemini'), markOnlineOnConnect: false, syncFullHistory: false })
+    // A known browser: WhatsApp refuses linking by code ("Couldn't link device") for an unknown client
+    // such as "Gemini (Windows)". The phone lists this link as "Chrome (Windows)".
+    const sock = makeWASocket({ version, auth, logger, browser: Browsers.windows('Chrome'), markOnlineOnConnect: false, syncFullHistory: false })
     s.sock = sock
     sock.ev.on('creds.update', saveCreds)
     let codeAsked = false

@@ -1,8 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Download, ExternalLink, FileSpreadsheet, MessageCircle, Printer, Share2 } from 'lucide-react'
+import { Download, ExternalLink, FileSpreadsheet, Printer, Share2 } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import ShareDialog from '../../components/documents/ShareDialog.jsx'
 import Button from '../../components/ui/Button.jsx'
 import DateRangePicker from '../../components/ui/DateRangePicker.jsx'
 import MonthPicker from '../../components/ui/MonthPicker.jsx'
@@ -12,7 +13,7 @@ import { api } from '../../lib/api.js'
 import { formatDate, monthRange, rangeText, todayISO } from '../../lib/dates.js'
 import { formatMoney, isNegative, isPositive } from '../../lib/money.js'
 import { recordPath } from '../../lib/routes.js'
-import { downloadFile, openExternal, openInNewTab, shareFile } from '../../lib/share.js'
+import { downloadFile, openInNewTab } from '../../lib/share.js'
 
 function Balance({ value, className = '' }) {
   const positive = isPositive(value)
@@ -55,6 +56,7 @@ export default function PartyStatement({ party }) {
   const to = mode === 'month' ? days.to : range.to || todayISO()
   const params = { period: 'custom', date_from: from, date_to: to }
   const base = `/parties/${party.id}/statement`
+  const [sharing, setSharing] = useState(false)
 
   const query = useQuery({
     queryKey: ['statement', party.id, params],
@@ -70,8 +72,8 @@ export default function PartyStatement({ party }) {
     { label: 'Download PDF', icon: Download, onClick: () => run(() => downloadFile(`${base}/pdf/`, params)) },
     { label: 'Download Excel', icon: FileSpreadsheet, onClick: () => run(() => downloadFile(`${base}/xlsx/`, params)) },
     { label: 'Print', icon: Printer, onClick: () => openInNewTab(`${base}/pdf/`, params) },
-    { label: 'Share PDF', icon: Share2, onClick: () => run(() => shareFile(`${base}/pdf/`, params, { title: `Statement – ${party.name}` })) },
-    { label: 'WhatsApp summary', icon: MessageCircle, hidden: !data?.share, onClick: () => openExternal(data.share.whatsapp_url) },
+    // Share PDF: the same Share screen as a bill — WhatsApp sends the statement PDF to the party's number.
+    { label: 'Share PDF', icon: Share2, onClick: () => setSharing(true) },
   ]
 
   return (
@@ -215,6 +217,14 @@ export default function PartyStatement({ party }) {
           <p className="text-xs text-ink-3">Dr = the party owes you (receivable) · Cr = you owe the party (payable).</p>
         </div>
       )}
+      <ShareDialog
+        open={sharing}
+        onClose={() => setSharing(false)}
+        basePath={base}
+        params={params}
+        title={`Statement – ${party.name}`}
+        onView={() => openInNewTab(`${base}/pdf/`, params)}
+      />
     </div>
   )
 }
