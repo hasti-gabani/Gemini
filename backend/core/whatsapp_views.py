@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 
 from parties.reminders import whatsapp_number
 
-from . import whatsapp
+from . import whatsapp, whatsapp_desktop
 from .permissions import HasBusiness, OwnerOnly
 
 
@@ -21,10 +21,10 @@ class WhatsAppStatusView(APIView):
         status = whatsapp.local_status()
         if status is None:
             return Response({'status': 'not_running', 'qr': None, 'phone': None, 'accounts': [],
-                             'business_api': whatsapp.meta_configured()})
+                             'business_api': whatsapp.meta_configured(), 'desktop': whatsapp_desktop.is_available()})
         return Response({'status': status.get('status'), 'qr': status.get('qr'), 'phone': status.get('phone'),
                          'accounts': [_account_view(a) for a in status.get('accounts', [])],
-                         'business_api': whatsapp.meta_configured()})
+                         'business_api': whatsapp.meta_configured(), 'desktop': whatsapp_desktop.is_available()})
 
 
 class WhatsAppLinkView(APIView):

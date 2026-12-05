@@ -3,14 +3,12 @@
   "configurations": [
     {
       "name": "backend",
-      "runtimeExecutable": "backend/venv/Scripts/python.exe",
-      "runtimeArgs": ["backend/manage.py", "runserver", "0.0.0.0:8100", "--noreload"],
+      "url": "http://localhost:8100",
       "port": 8100
     },
     {
       "name": "frontend",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
+      "url": "http://localhost:3100",
       "port": 3100
     }
   ]

@@ -709,6 +709,35 @@ class WorkflowTests(TestCase):
             self.assertEqual(r.status_code, 400)
             self.assertIn('WhatsApp Desktop did not open', r.data['detail'])
 
+    @override_settings(WHATSAPP_DESKTOP=True)
+    def test_whatsapp_sends_statement_pdf_to_party_number(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        customer, bank, item = self.setup_masters()
+        self.post('/api/sales/', {'party': customer['id'], 'items': [{'item': item['id'], 'quantity': '1', 'rate': '500'}]})
+        base = f'/api/parties/{customer["id"]}/statement'
+        period = {'period': 'custom', 'date_from': str(today() - timedelta(days=30)), 'date_to': str(today())}
+        runs = []
+
+        def fake_run(args, **kwargs):
+            runs.append(args)
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        with mock.patch('core.whatsapp_desktop.is_available', return_value=True):
+            share = self.client.get(f'{base}/share/', period).data
+            self.assertTrue(share['whatsapp_api'])
+            self.assertIn('wa.me/919825012345', share['whatsapp_url'])
+            with mock.patch('core.whatsapp_desktop.subprocess.run', fake_run):
+                result = self.post(f'{base}/whatsapp/', period, status=200)
+        self.assertEqual(result['detail'], 'Statement sent on WhatsApp to +919825012345.')
+        (args,) = runs
+        self.assertEqual(args[args.index('-Phone') + 1], '919825012345')  # the party's own number
+        pdf = Path(args[args.index('-Pdf') + 1])
+        self.assertTrue(pdf.name.startswith('Statement'))
+        self.assertTrue(pdf.read_bytes().startswith(b'%PDF'))
+
     @override_settings(WHATSAPP_LOCAL_URL='http://127.0.0.1:9')  # no WhatsApp service running
     def test_whatsapp_not_set_up(self):
         customer, bank, item = self.setup_masters()
@@ -768,7 +797,7 @@ class WorkflowTests(TestCase):
         self.assertEqual(from_phone['account'], '919888800000')
         self.assertEqual(message['phone'], '919825012345')  # the number on the bill, no contact to choose
         self.assertTrue(message['filename'].endswith('.pdf'))
-        self.assertIn('₹1,000.00', message['caption'])
+        self.assertEqual(message['caption'], '')  # the PDF alone, no text under it
         self.assertTrue(base64.b64decode(message['pdf_base64']).startswith(b'%PDF'))
         # first-page preview shown above the file in WhatsApp, with the page count
         self.assertTrue(base64.b64decode(message['thumbnail_base64']).startswith(bytes([0xFF, 0xD8])))  # JPEG

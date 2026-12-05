@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
-from core import sharing, whatsapp, whatsapp_desktop
+from core import sharing, whatsapp
 from core.bulk import MAX_BULK_DELETE, error_text
 from core.dates import fmt_date, resolve_period, today
 from core.exports import pdf_response, safe_filename
@@ -103,14 +103,11 @@ def _share_url(request, token):
 
 
 def _whatsapp_sends_pdf():
-    """The WhatsApp button sends the PDF itself: Business API, the linked WhatsApp, or WhatsApp Desktop."""
-    return whatsapp.is_configured() or whatsapp_desktop.is_available()
+    return whatsapp.sends_pdf()
 
 
 def _send_whatsapp(phone, content, filename, values, account=None):
-    if not whatsapp.is_configured() and whatsapp_desktop.is_available():
-        return whatsapp_desktop.send_pdf(phone, content, filename)
-    return whatsapp.send_pdf(phone, content, filename, values, account)  # the API, or "not set up"
+    return whatsapp.send_document(phone, content, filename, values, account)
 
 class BillViewSet(BusinessScopedMixin, viewsets.ViewSet):
     """Shared implementation for sales (kind='sale') and purchases (kind='purchase')."""
@@ -205,8 +202,7 @@ class BillViewSet(BusinessScopedMixin, viewsets.ViewSet):
         number = _send_whatsapp(bill.party_phone, content, safe_filename(name, 'pdf'), {
             'party': bill.party_name, 'number': bill.number, 'amount': fmt_money(bill.total),
             'balance': fmt_money(bill.balance_due), 'date': fmt_date(bill.date), 'business': bill.business.name,
-            'caption': f'{name} · {fmt_money(bill.total)} – {bill.business.name}',
-        }, account)
+        }, account)  # the PDF alone, no text under it
         return Response({'detail': f'PDF sent on WhatsApp to +{number}.'})
 
     @action(detail=True, methods=['get'])
@@ -321,8 +317,7 @@ class PaymentViewSet(BusinessScopedMixin, viewsets.ViewSet):
         number = _send_whatsapp(phone, content, safe_filename(name, 'pdf'), {
             'party': payment.party_name, 'number': payment.number, 'amount': fmt_money(payment.amount),
             'balance': '', 'date': fmt_date(payment.date), 'business': payment.business.name,
-            'caption': f'{name} · {fmt_money(payment.amount)} – {payment.business.name}',
-        }, account)
+        }, account)  # the PDF alone, no text under it
         return Response({'detail': f'PDF sent on WhatsApp to +{number}.'})
 
     @action(detail=True, methods=['get'])

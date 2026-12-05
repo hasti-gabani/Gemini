@@ -25,6 +25,12 @@ frontend/.vite/
 # Local environment
 .certs/
 whatsapp/node_modules/
+# Linked WhatsApp logins (keys of the owners' numbers): never commit
+whatsapp/.auth/
+whatsapp/.auth-*/
+# Editor / IDE files
+.idea/
+*.iml
 whatsapp/.auth/
 android/build/
 android/*.keystore

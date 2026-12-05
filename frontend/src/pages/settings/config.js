@@ -39,7 +39,7 @@ export const SETTINGS_GROUPS = [
     key: 'app',
     title: 'App',
     items: [
-      { id: 'whatsapp', title: 'WhatsApp', description: 'Link your WhatsApp to send bill PDFs straight to the party', icon: MessageCircle },
+      { id: 'whatsapp', title: 'WhatsApp', description: 'Link each phone’s WhatsApp to send bill PDFs straight to the party from that number', icon: MessageCircle },
       { id: 'appearance', title: 'Appearance & Language', description: 'Light or dark theme and app language', icon: Palette },
       { id: 'account', title: 'My Account', description: 'Your name, mobile, password and log out', icon: CircleUser },
     ],

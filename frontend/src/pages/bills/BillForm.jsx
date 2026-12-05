@@ -110,8 +110,8 @@ function emptyForm(settings) {
     charges_amount: '',
     auto_round_off: true,
     round_off: '',
-    // A new bill starts fully received / paid, with or without a party (see withParty).
-    receivedChecked: true,
+    // A new bill starts with Received / Paid unticked: it is ticked only when the user ticks it.
+    receivedChecked: false,
     receivedAuto: true,
     receivedTouched: false,
     received: '',
@@ -356,8 +356,8 @@ export default function BillForm({ kind }) {
     setDirty(true)
   }, [])
 
-  // Choosing a party keeps Received / Paid as it is (ticked for the full amount on a new bill);
-  // untick it for a credit (udhaar) bill.
+  // Choosing a party keeps Received / Paid as it is (unticked on a new bill, a credit / udhaar bill);
+  // tick it when the money is received or paid.
   const withParty = useCallback((current, party) => ({ party }), [])
 
   // leave-page guard

@@ -10,9 +10,9 @@ import Login from './pages/auth/Login.jsx'
 import Register from './pages/auth/Register.jsx'
 import GeminiHome from './pages/gemini/GeminiHome.jsx'
 
-// The Gemini start screen is shown every time the app is opened: the code 0000 unlocks it only in
-// memory, so a reload, a closed tab or a closed and reopened app starts at Gemini again, and it locks
-// again whenever the page is hidden (another tab or app, phone screen off). Shared bill
+// The Gemini start screen is shown when the app is opened: the code 0000 unlocks it. Leaving it (another
+// tab or app, closing the browser, phone screen off) for up to 3 minutes keeps it open; after longer than
+// that, the Gemini screen shows again (LOCK_AFTER_MS below). Shared bill
 // links (/v/…) are opened by customers and skip it. The stand-alone Gemini page (Desktop\Gemini\index.html)
 // opens the app with ?gemini=open, which unlocks that one page load; the parameter is removed from the
 // address before the router reads it.
@@ -25,6 +25,24 @@ const openedFromGemini = (() => {
 })()
 
 try { sessionStorage.removeItem('gemini-app-open') } catch { /* the old per-tab unlock is no longer used */ }
+
+// Away for a short while (another tab or app, Chrome closed and opened again, phone screen off) the app
+// stays open; only after LOCK_AFTER_MS away does the Gemini screen come back. The time the unlocked app
+// was last seen is kept on the device, so it also survives closing the browser.
+const LOCK_AFTER_MS = 3 * 60 * 1000
+const SEEN_KEY = 'gemini-app-seen'
+
+function lastSeen() {
+  try { return Number(localStorage.getItem(SEEN_KEY)) || 0 } catch { return 0 }
+}
+function markSeen() {
+  try { localStorage.setItem(SEEN_KEY, String(Date.now())) } catch { /* private mode: locks every time */ }
+}
+function forgetSeen() {
+  try { localStorage.removeItem(SEEN_KEY) } catch { /* nothing kept */ }
+}
+const awayTooLong = () => Date.now() - lastSeen() > LOCK_AFTER_MS
+const openOnLoad = openedFromGemini || !awayTooLong()
 
 const PartyList = lazy(() => import('./pages/parties/PartyList.jsx'))
 const PartyForm = lazy(() => import('./pages/parties/PartyForm.jsx'))
@@ -133,24 +151,34 @@ const router = createBrowserRouter([
 ])
 
 export default function App() {
-  const [started, setStarted] = useState(openedFromGemini) // the app was opened once on this page load
-  const [locked, setLocked] = useState(!openedFromGemini)
+  const [started, setStarted] = useState(openOnLoad) // the app was opened once on this page load
+  const [locked, setLocked] = useState(!openOnLoad)
   const isPublic = window.location.pathname.startsWith('/v/')
 
-  // Leaving the page (another tab or app, phone screen off, page restored from history) locks it again.
+  // Coming back to the page (another tab or app, phone screen off, page restored from history) locks it
+  // again only when it was away for more than LOCK_AFTER_MS.
   useEffect(() => {
-    const lock = () => setLocked(true)
-    const onVisibility = () => { if (document.hidden) lock() }
-    const onPageShow = (event) => { if (event.persisted) lock() }
+    if (locked) return undefined
+    markSeen()
+    const comeBack = () => {
+      if (awayTooLong()) { forgetSeen(); setLocked(true) } else markSeen()
+    }
+    const onVisibility = () => { if (document.hidden) markSeen(); else comeBack() }
+    const onPageShow = (event) => { if (event.persisted) comeBack() }
+    const onPageHide = () => markSeen()
+    const timer = window.setInterval(() => { if (!document.hidden) markSeen() }, 30_000)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pageshow', onPageShow)
+    window.addEventListener('pagehide', onPageHide)
     return () => {
+      window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('pagehide', onPageHide)
     }
-  }, [])
+  }, [locked])
 
-  const unlock = () => { setStarted(true); setLocked(false) }
+  const unlock = () => { markSeen(); setStarted(true); setLocked(false) }
   if (isPublic) return <RouterProvider router={router} />
   if (!started) return <GeminiHome onOpen={unlock} />
   // Once started, the app stays mounted under the Gemini screen, so an unsaved bill is not lost.

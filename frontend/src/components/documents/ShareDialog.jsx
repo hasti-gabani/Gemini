@@ -6,7 +6,7 @@ import { Link } from 'react-router'
 import { useSession } from '../../context/SessionContext.jsx'
 import { useUI } from '../../context/UIContext.jsx'
 import { api } from '../../lib/api.js'
-import { deviceSender } from '../../lib/whatsappDevice.js'
+import { deviceSender, setDeviceSender } from '../../lib/whatsappDevice.js'
 import { downloadFile, fetchFile, openExternal, saveBlob } from '../../lib/share.js'
 import Modal from '../ui/Modal.jsx'
 import { ErrorState, Spinner } from '../ui/misc.jsx'
@@ -36,6 +36,8 @@ function Option({ icon: Icon, label, hint, tone = 'bg-subtle text-ink-2', onClic
  * party's chat with the PDF attached (android/: window.GeminiAndroid).
  */
 const androidApp = () => (typeof window !== 'undefined' ? window.GeminiAndroid : undefined)
+const isPhone = () => typeof navigator !== 'undefined'
+  && (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
 
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -46,28 +48,44 @@ function blobToBase64(blob) {
   })
 }
 
-export default function ShareDialog({ open, onClose, basePath, title }) {
+// `params` go with every call (e.g. a statement's dates); `onView` replaces the bill print preview.
+export default function ShareDialog({ open, onClose, basePath, title, params, onView }) {
   const { settings } = useSession()
   const { toast } = useUI()
   const [busy, setBusy] = useState('')
   const [viewing, setViewing] = useState(false) // the PDF view, shown on screen without downloading
   const info = useQuery({
-    queryKey: ['share', basePath],
-    queryFn: () => api.get(`${basePath}/share/`),
+    queryKey: ['share', basePath, params],
+    queryFn: () => api.get(`${basePath}/share/`, params),
     enabled: open && Boolean(basePath),
     staleTime: 5 * 60_000,
   })
   const data = info.data
   const format = settings?.print_format || 'a4'
-  // Sent straight to the party by Gemini, from this device's linked WhatsApp (or the main one). In the
-  // Android app without its own linked number, the phone's WhatsApp opens with the PDF instead.
+  // Sent straight to the party by Gemini, from this device's linked WhatsApp. A phone sends only from its
+  // own number: without one linked on it, that phone's WhatsApp opens with the PDF instead (never the
+  // computer's number). A computer without its own number uses the main one or WhatsApp Desktop.
   const sender = deviceSender()
-  const sendsDirect = Boolean(data?.whatsapp_api) && (Boolean(sender) || !androidApp())
+  const sendsDirect = Boolean(data?.whatsapp_api) && (Boolean(sender) || (!androidApp() && !isPhone()))
+  // A phone that has not chosen its number yet picks one of the linked numbers once (kept on this phone),
+  // so the PDF goes straight to the party instead of only opening the chat.
+  const [picking, setPicking] = useState(false)
+  const needsPick = open && !sender && (isPhone() || Boolean(androidApp()))
+  const linkStatus = useQuery({
+    queryKey: ['whatsapp-status'],
+    queryFn: () => api.get('/whatsapp/status/'),
+    enabled: needsPick,
+    staleTime: 30_000,
+  })
+  const linkedNumbers = needsPick
+    ? (linkStatus.data?.accounts || []).filter((a) => a.status === 'connected' && a.phone).map((a) => a.phone)
+    : []
+  const canPick = linkedNumbers.length > 0
   // Without the WhatsApp Business API the PDF is prepared as soon as Share opens, so a single tap can
   // share it (phones allow sharing only during the tap itself).
   const pdf = useQuery({
-    queryKey: ['share-pdf', basePath, format],
-    queryFn: () => fetchFile(`${basePath}/pdf/`, { format, download: 1 }, `${title || 'document'}.pdf`),
+    queryKey: ['share-pdf', basePath, format, params],
+    queryFn: () => fetchFile(`${basePath}/pdf/`, { ...params, format, download: 1 }, `${title || 'document'}.pdf`),
     enabled: open && Boolean(basePath) && Boolean(data) && (!sendsDirect || Boolean(androidApp())),
     staleTime: 60_000,
     gcTime: 60_000,
@@ -107,6 +125,18 @@ export default function ShareDialog({ open, onClose, basePath, title }) {
     { duration: 10000 })
   }
 
+  const sendPdf = (account) => run('whatsapp', async () => {
+    const result = await api.post(`${basePath}/whatsapp/`, { ...params, format, account })
+    toast.success(result?.detail || 'PDF sent on WhatsApp.')
+    setPicking(false)
+    onClose()
+  })
+
+  const sendFrom = (number) => {
+    setDeviceSender(number) // this phone sends from it from now on (Settings → WhatsApp changes it)
+    sendPdf(number)
+  }
+
   const run = async (name, fn) => {
     setBusy(name)
     try {
@@ -135,11 +165,16 @@ export default function ShareDialog({ open, onClose, basePath, title }) {
                   hint="Send PDF"
                   tone="bg-pos-soft text-pos"
                   busy={busy === 'whatsapp'}
-                  onClick={() => run('whatsapp', async () => {
-                    const result = await api.post(`${basePath}/whatsapp/`, { format, account: sender })
-                    toast.success(result?.detail || 'PDF sent on WhatsApp.')
-                    onClose()
-                  })}
+                  onClick={() => sendPdf(sender)}
+                />
+              ) : canPick ? (
+                <Option
+                  icon={MessageCircle}
+                  label="WhatsApp"
+                  hint="Send PDF"
+                  tone="bg-pos-soft text-pos"
+                  busy={busy === 'whatsapp'}
+                  onClick={() => (linkedNumbers.length === 1 ? sendFrom(linkedNumbers[0]) : setPicking(true))}
                 />
               ) : androidApp() ? (
                 <Option icon={MessageCircle} label="WhatsApp" hint="PDF" tone="bg-pos-soft text-pos" busy={pdf.isPending || busy === 'whatsapp'} onClick={() => appShare(true)} />
@@ -151,17 +186,37 @@ export default function ShareDialog({ open, onClose, basePath, title }) {
                 label="PDF"
                 hint="View"
                 tone="bg-brand-soft text-brand-ink"
-                onClick={() => { onClose(); setViewing(true) }}
+                onClick={() => { onClose(); if (onView) onView(); else setViewing(true) }}
               />
               {androidApp() ? (
                 <Option icon={Download} label="Save / Other" hint="PDF" busy={pdf.isPending || busy === 'download'} onClick={() => appShare(false)} />
               ) : (
-                <Option icon={Download} label="Download" hint="PDF" busy={busy === 'download'} onClick={() => run('download', () => downloadFile(`${basePath}/pdf/`, { format }))} />
+                <Option icon={Download} label="Download" hint="PDF" busy={busy === 'download'} onClick={() => run('download', () => downloadFile(`${basePath}/pdf/`, { ...params, format }))} />
               )}
             </div>
-            {!data.whatsapp_api && !androidApp() && (
+            {picking && canPick && (
+              <div className="space-y-2 rounded-xl border border-line p-3">
+                <p className="text-sm font-semibold text-ink">Send from which WhatsApp number?</p>
+                <p className="text-xs text-ink-3">Choose this phone&apos;s number. It is remembered on this phone.</p>
+                <div className="flex flex-col gap-2">
+                  {linkedNumbers.map((number) => (
+                    <button
+                      key={number}
+                      type="button"
+                      disabled={busy === 'whatsapp'}
+                      onClick={() => sendFrom(number)}
+                      className="flex items-center gap-2 rounded-lg bg-pos-soft px-3 py-2.5 text-left font-semibold text-pos transition hover:opacity-90 disabled:opacity-60"
+                    >
+                      <MessageCircle className="size-5 shrink-0" aria-hidden />
+                      +{number}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!sendsDirect && !canPick && !androidApp() && (
               <p className="rounded-lg bg-muted px-3 py-2 text-sm text-ink-2">
-                To send the PDF straight to the party&apos;s number with one tap, link your WhatsApp once in{' '}
+                To send the PDF from {isPhone() ? 'this phone’s' : 'your'} WhatsApp number straight to the party with one tap, link it once in{' '}
                 <Link to="/settings/whatsapp" onClick={onClose} className="font-semibold text-brand-ink underline">Settings → WhatsApp</Link>.
               </p>
             )}

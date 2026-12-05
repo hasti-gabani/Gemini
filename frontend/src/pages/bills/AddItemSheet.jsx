@@ -162,7 +162,6 @@ export default function AddItemSheet({ open, onClose, onAdd, kind = 'sale' }) {
             <NumberInput
               ref={qtyRef}
               decimals={3}
-              placeholder="1"
               value={form.quantity}
               onFocus={() => setSuggest(false)}
               onChange={(value) => set({ quantity: value })}

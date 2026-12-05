@@ -187,3 +187,18 @@ def send_pdf(phone, content, filename, values, account=None):
     if meta_configured():
         return _send_meta(number, content, filename, values)
     return _send_local(number, content, filename, values.get('caption') or '', account)
+
+
+def sends_pdf():
+    """The WhatsApp button sends the PDF itself: Business API, the linked WhatsApp, or WhatsApp Desktop."""
+    from . import whatsapp_desktop
+    return is_configured() or whatsapp_desktop.is_available()
+
+
+def send_document(phone, content, filename, values, account=None):
+    """Send a bill, receipt or statement PDF to `phone` by whichever way is set up. A device that chose its own
+    linked number sends only from it (an error if it is not linked any more), never from WhatsApp Desktop."""
+    from . import whatsapp_desktop
+    if not account and not is_configured() and whatsapp_desktop.is_available():
+        return whatsapp_desktop.send_pdf(phone, content, filename)
+    return send_pdf(phone, content, filename, values, account)  # the API, or "not set up"
