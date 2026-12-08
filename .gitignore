@@ -57,3 +57,6 @@ backups/
 
 # Archived previous version of the app
 _legacy/
+
+# SSH key - never commit
+e2e-cloud-new
