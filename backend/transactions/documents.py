@@ -137,7 +137,7 @@ def bill_document(bill):
         meta.append(('Due Date', fmt_date(bill.due_date)))
     meta.append(('Time', _time(bill.created_at)))
 
-    title = (settings.invoice_title or 'Invoice').upper() if is_sale else 'PURCHASE BILL'
+    title = '' if is_sale else 'PURCHASE BILL'
     return {
         'doc_type': 'sale' if is_sale else 'purchase',
         'title': title,
