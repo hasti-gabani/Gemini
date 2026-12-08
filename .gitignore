@@ -36,8 +36,6 @@ android/build/
 android/*.keystore
 android/.keystore-password
 frontend/public/gemini.apk
-.env
-.env.*
 !.env.example
 .DS_Store
 
@@ -57,3 +55,5 @@ backups/
 
 # Archived previous version of the app
 _legacy/
+config.bat
+node_modules

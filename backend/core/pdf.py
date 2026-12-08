@@ -571,7 +571,7 @@ def _business_header(business, title, L, status='', status_label=''):
     if _s(status_label):
         color, fill = STATUS_COLORS.get(_s(status).lower(), (MUTED, SLATE_50))
         pill = Pill(_s(status_label), color, fill, k(7.5), align='RIGHT')
-        right += [Spacer(1, k(5)), pill]
+        right += ([Spacer(1, k(5))] if right else []) + [pill]
         right_need = max(right_need, pill.wrap(L.width * 0.42, 1000)[0])
     right_w = min(max(right_need + k(4), L.width * 0.24), L.width * 0.42)
 
